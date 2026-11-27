@@ -73,6 +73,8 @@ interface ServerOptions {
   diffMode?: DiffMode;
   repoPath?: string;
   contextLines?: number;
+  /** Default for clients that don't send detectRenames; false is --no-renames. */
+  detectRenames?: boolean;
   title?: string;
   /** Mark files created after startup with --intent-to-add before each working-tree diff. */
   includeUntracked?: boolean;
@@ -81,8 +83,12 @@ interface ServerOptions {
 const GENERATED_STATUS_CACHE_TTL_MS = 60_000;
 const MAX_DIFF_CACHE_ENTRIES = 8;
 
-function createDiffCacheKey(selection: DiffSelection, ignoreWhitespace: boolean) {
-  return `${getDiffSelectionKey(selection)}\u0000${ignoreWhitespace ? '1' : '0'}`;
+function createDiffCacheKey(
+  selection: DiffSelection,
+  ignoreWhitespace: boolean,
+  detectRenames: boolean,
+) {
+  return `${getDiffSelectionKey(selection)}\u0000${ignoreWhitespace ? '1' : '0'}${detectRenames ? '1' : '0'}`;
 }
 
 function getCachedDiffResponse(
@@ -179,6 +185,7 @@ export async function startServer(
     console.log(`✅ New files added with --intent-to-add: ${files.join(' ')}`);
   };
   const initialIgnoreWhitespace = options.ignoreWhitespace || false;
+  const defaultDetectRenames = options.detectRenames ?? true;
   const parseBaseMode = (value: unknown): BaseMode | undefined => {
     if (value === 'merge-base') {
       return 'merge-base';
@@ -215,10 +222,11 @@ export async function startServer(
       initialSelection,
       initialIgnoreWhitespace,
       options.contextLines,
+      defaultDetectRenames,
     );
     setCachedDiffResponse(
       diffDataCache,
-      createDiffCacheKey(initialSelection, initialIgnoreWhitespace),
+      createDiffCacheKey(initialSelection, initialIgnoreWhitespace, defaultDetectRenames),
       initialDiffData,
     );
   }
@@ -343,6 +351,10 @@ export async function startServer(
 
   app.get('/api/diff', async (req, res) => {
     const ignoreWhitespace = req.query.ignoreWhitespace === 'true';
+    const detectRenames =
+      typeof req.query.detectRenames === 'string'
+        ? req.query.detectRenames === 'true'
+        : defaultDetectRenames;
     const hasBase = typeof req.query.base === 'string';
     const hasTarget = typeof req.query.target === 'string';
     const hasBaseMode = typeof req.query.baseMode === 'string';
@@ -361,7 +373,7 @@ export async function startServer(
 
     let responseDiffData = initialDiffData;
     if (!options.stdinDiff) {
-      const cacheKey = createDiffCacheKey(requestedSelection, ignoreWhitespace);
+      const cacheKey = createDiffCacheKey(requestedSelection, ignoreWhitespace, detectRenames);
       const cached = getCachedDiffResponse(diffDataCache, cacheKey);
       if (cached) {
         responseDiffData = cached;
@@ -374,6 +386,7 @@ export async function startServer(
             requestedSelection,
             ignoreWhitespace,
             options.contextLines,
+            detectRenames,
           );
         } catch (error) {
           console.error('Error fetching diff:', error);
@@ -414,6 +427,7 @@ export async function startServer(
     res.json({
       ...responseDiffData,
       ignoreWhitespace,
+      detectRenames,
       openInEditorAvailable: !options.stdinDiff,
       baseCommitish,
       targetCommitish,

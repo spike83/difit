@@ -151,6 +151,14 @@ export const DiffViewerHeader = ({
             (renamed from {file.oldPath})
           </span>
         )}
+        {file.crossDirectoryRename && (
+          <span
+            className="inline-flex h-6 items-center rounded-full border border-github-warning px-2.5 text-xs font-medium text-github-warning whitespace-nowrap"
+            title="Git paired these files by similar content; turn off Detect Renames to see a deletion and an addition"
+          >
+            moved across directories
+          </span>
+        )}
       </div>
 
       <div className="flex items-center gap-3">

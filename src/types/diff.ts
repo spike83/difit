@@ -2,6 +2,8 @@ export interface DiffFile {
   path: string;
   oldPath?: string;
   status: 'modified' | 'added' | 'deleted' | 'renamed';
+  /** Set on a rename whose old and new paths are in different directories */
+  crossDirectoryRename?: boolean;
   additions: number;
   deletions: number;
   chunks: DiffChunk[];
@@ -52,6 +54,7 @@ export interface DiffResponse {
   commit: string;
   files: DiffFile[];
   ignoreWhitespace?: boolean;
+  detectRenames?: boolean;
   isEmpty?: boolean;
   openInEditorAvailable?: boolean;
   baseCommitish?: string;

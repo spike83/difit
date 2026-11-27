@@ -575,6 +575,7 @@ describe('Server Integration Tests', () => {
         { targetCommitish: 'HEAD', baseCommitish: 'HEAD^' },
         false,
         4,
+        true,
       );
     });
   });
@@ -644,6 +645,7 @@ describe('Server Integration Tests', () => {
         { targetCommitish: 'HEAD', baseCommitish: 'HEAD^' },
         true,
         undefined,
+        true,
       );
     });
 
@@ -705,7 +707,41 @@ describe('Server Integration Tests', () => {
         { targetCommitish: 'feature', baseCommitish: 'main' },
         true,
         2,
+        true,
       );
+    });
+
+    it('GET /api/diff takes detectRenames from the request, else the --no-renames default', async () => {
+      const result = await startServer({
+        selection: { targetCommitish: 'HEAD', baseCommitish: 'HEAD^' },
+        preferredPort: 9037,
+        detectRenames: false,
+      });
+      servers.push(result.server);
+
+      const parser = parserInstances.at(-1);
+      expect(parser?.parseDiff).toHaveBeenLastCalledWith(
+        { targetCommitish: 'HEAD', baseCommitish: 'HEAD^' },
+        false,
+        undefined,
+        false,
+      );
+
+      const response = await fetch(
+        `http://localhost:${result.port}/api/diff?ignoreWhitespace=true&detectRenames=true`,
+      );
+      const data = (await response.json()) as any;
+
+      expect(parser?.parseDiff).toHaveBeenLastCalledWith(
+        { targetCommitish: 'HEAD', baseCommitish: 'HEAD^' },
+        true,
+        undefined,
+        true,
+      );
+      expect(data).toHaveProperty('detectRenames', true);
+
+      const defaultResponse = await fetch(`http://localhost:${result.port}/api/diff`);
+      expect(await defaultResponse.json()).toHaveProperty('detectRenames', false);
     });
 
     it('GET /api/diff passes baseMode through to the parser', async () => {
@@ -737,6 +773,7 @@ describe('Server Integration Tests', () => {
         },
         false,
         undefined,
+        true,
       );
       expect(data.requestedBaseMode).toBe('merge-base');
       expect(data.baseCommitish).toBe('fedcba9');
@@ -774,6 +811,7 @@ describe('Server Integration Tests', () => {
         { targetCommitish: 'feature', baseCommitish: 'main' },
         false,
         undefined,
+        true,
       );
     });
 
@@ -816,6 +854,7 @@ describe('Server Integration Tests', () => {
         { targetCommitish: 'target-a', baseCommitish: 'base-a' },
         false,
         undefined,
+        true,
       );
     });
 

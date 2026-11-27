@@ -1,5 +1,5 @@
 import { simpleGit, type SimpleGit } from 'simple-git';
-import { isAbsolute, resolve, sep } from 'path';
+import { isAbsolute, posix, resolve, sep } from 'path';
 
 import { validateDiffArguments, shortHash, createCommitRangeString } from '../cli/utils.js';
 import {
@@ -60,6 +60,7 @@ export class GitDiffParser {
     selection: DiffSelection,
     ignoreWhitespace = false,
     contextLines?: number,
+    detectRenames = true,
   ): Promise<DiffResponse> {
     const { targetCommitish, baseCommitish } = selection;
     const requestedBaseMode =
@@ -113,6 +114,10 @@ export class GitDiffParser {
 
       if (contextLines !== undefined) {
         diffArgs.push(`-U${contextLines}`);
+      }
+
+      if (!detectRenames) {
+        diffArgs.push('--no-renames');
       }
 
       // Ignore external diff-tools to unify output.
@@ -503,6 +508,9 @@ export class GitDiffParser {
       path,
       oldPath: status === 'renamed' && oldPath !== newPath ? oldPath : undefined,
       status,
+      ...(status === 'renamed' &&
+        oldPath &&
+        posix.dirname(oldPath) !== posix.dirname(newPath) && { crossDirectoryRename: true }),
     };
 
     // Parse chunks

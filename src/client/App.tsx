@@ -81,6 +81,7 @@ const DIFF_VIEW_MODE_STORAGE_KEY = 'difit.diffViewMode';
 const MARKDOWN_PREVIEW_MODE_STORAGE_KEY = 'difit.markdownPreviewMode';
 const SIDEBAR_WIDTH_STORAGE_KEY = 'difit.sidebarWidth';
 const SIDEBAR_OPEN_STORAGE_KEY = 'difit.sidebarOpen';
+const DETECT_RENAMES_STORAGE_KEY = 'difit.detectRenames';
 const SIDEBAR_MIN_WIDTH = 200;
 const SIDEBAR_MAX_WIDTH = 600;
 const SIDEBAR_DEFAULT_WIDTH = 280;
@@ -161,6 +162,26 @@ const getStoredSidebarOpen = (): boolean | null => {
 
 const getInitialFileTreeOpen = () => getStoredSidebarOpen() ?? true;
 
+// null means no saved choice: the server's default applies (off with --no-renames).
+const getStoredDetectRenames = (): boolean | null => {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+
+  try {
+    const stored = window.localStorage.getItem(DETECT_RENAMES_STORAGE_KEY);
+    if (stored === 'true') {
+      return true;
+    }
+    if (stored === 'false') {
+      return false;
+    }
+  } catch {
+    // Ignore localStorage errors (e.g. disabled storage).
+  }
+  return null;
+};
+
 function App() {
   const [diffData, setDiffData] = useState<DiffResponse | null>(null);
   const [diffDataVersion, setDiffDataVersion] = useState(0);
@@ -169,6 +190,7 @@ function App() {
     getInitialMarkdownPreviewMode,
   );
   const [ignoreWhitespace, setIgnoreWhitespace] = useState(true);
+  const [detectRenames, setDetectRenames] = useState<boolean | null>(getStoredDetectRenames);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isCopiedAll, setIsCopiedAll] = useState(false);
@@ -553,6 +575,16 @@ function App() {
     saveClientSettings({ markdownPreviewMode: mode });
   }, []);
 
+  const handleDetectRenamesChange = useCallback((enabled: boolean) => {
+    setDetectRenames(enabled);
+    try {
+      window.localStorage.setItem(DETECT_RENAMES_STORAGE_KEY, String(enabled));
+    } catch {
+      // Ignore localStorage errors (e.g. disabled storage).
+    }
+    saveClientSettings({ detectRenames: enabled });
+  }, []);
+
   // Lift expand state to App level so navigation and rendering share the same merged chunks
   const {
     isLoading: isExpandLoading,
@@ -926,6 +958,7 @@ function App() {
         const params = new URLSearchParams({
           ignoreWhitespace: String(ignoreWhitespace),
         });
+        if (detectRenames !== null) params.set('detectRenames', String(detectRenames));
         if (requestedSelection?.baseCommitish) params.set('base', requestedSelection.baseCommitish);
         if (requestedSelection?.targetCommitish)
           params.set('target', requestedSelection.targetCommitish);
@@ -978,7 +1011,7 @@ function App() {
         }
       }
     },
-    [ignoreWhitespace],
+    [ignoreWhitespace, detectRenames],
   );
   fetchDiffDataRef.current = fetchDiffData;
 
@@ -1046,6 +1079,15 @@ function App() {
         const localSidebarOpen = getStoredSidebarOpen();
         if (localSidebarOpen !== null) {
           seed.sidebarOpen = localSidebarOpen;
+        }
+      }
+
+      if (typeof client.detectRenames === 'boolean') {
+        setDetectRenames(client.detectRenames);
+      } else {
+        const localDetectRenames = getStoredDetectRenames();
+        if (localDetectRenames !== null) {
+          seed.detectRenames = localDetectRenames;
         }
       }
 
@@ -1590,6 +1632,16 @@ function App() {
                   onChange={setIgnoreWhitespace}
                   label="Ignore Whitespace"
                   title={ignoreWhitespace ? 'Show whitespace changes' : 'Ignore whitespace changes'}
+                />
+                <Checkbox
+                  checked={detectRenames ?? diffData?.detectRenames ?? true}
+                  onChange={handleDetectRenamesChange}
+                  label="Detect Renames"
+                  title={
+                    (detectRenames ?? diffData?.detectRenames ?? true)
+                      ? 'Show renamed files as a deletion and an addition'
+                      : 'Pair deleted and added files with similar content as renames'
+                  }
                 />
                 {/* File Watch Reload Button */}
                 <ReloadButton

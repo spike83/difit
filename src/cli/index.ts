@@ -89,6 +89,7 @@ interface CliOptions {
   keepAlive?: boolean;
   background?: boolean;
   context?: number;
+  renames: boolean;
   mergeBase?: boolean;
   title?: string;
 }
@@ -125,6 +126,7 @@ program
   .option('--keep-alive', 'keep server running even after browser disconnects')
   .option('--background', 'keep the server running in the background and output JSON info')
   .option('--context <lines>', 'number of context lines shown around each change', parseInt)
+  .option('--no-renames', 'show renamed files as a deletion and an addition')
   .option(
     '--merge-base',
     'resolve the base revision with git merge-base before diffing (Git revision mode only)',
@@ -161,6 +163,10 @@ program
       if (readFromStdin) {
         if (options.context !== undefined) {
           console.error('Error: --context option cannot be used with stdin diff');
+          process.exit(1);
+        }
+        if (!options.renames) {
+          console.error('Error: --no-renames option cannot be used with stdin diff');
           process.exit(1);
         }
         if (options.mergeBase) {
@@ -208,6 +214,11 @@ program
 
         if (options.context !== undefined) {
           console.error('Error: --context option cannot be used with --pr');
+          process.exit(1);
+        }
+
+        if (!options.renames) {
+          console.error('Error: --no-renames option cannot be used with --pr');
           process.exit(1);
         }
 
@@ -307,6 +318,7 @@ program
         repoPath,
         title: options.title,
         includeUntracked,
+        ...(options.renames ? {} : { detectRenames: false }),
         ...(commentImports.length > 0 ? { commentImports } : {}),
       });
 

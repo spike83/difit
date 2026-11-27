@@ -1570,6 +1570,82 @@ index abc123..def456 100644
       });
     });
 
+    it('shows a rename as a deletion and an addition with rename detection off', async () => {
+      const gitDiff = (parser as any).git.diff;
+      const gitRevparse = (parser as any).git.revparse;
+      const oldPath = 'config/ibl/topics/ent.yaml';
+      const newPath = 'config/bkw/topics/feed-in.yaml';
+
+      gitRevparse.mockResolvedValue('1234567890abcdef1234567890abcdef12345678');
+      gitDiff.mockImplementation(async (args: string[]) =>
+        args.includes('--no-renames')
+          ? [
+              `diff --git a/${newPath} b/${newPath}`,
+              'new file mode 100644',
+              '--- /dev/null',
+              `+++ b/${newPath}`,
+              '@@ -0,0 +1 @@',
+              '+name: feed-in',
+              `diff --git a/${oldPath} b/${oldPath}`,
+              'deleted file mode 100644',
+              `--- a/${oldPath}`,
+              '+++ /dev/null',
+              '@@ -1 +0,0 @@',
+              '-name: ent',
+            ].join('\n')
+          : [
+              `diff --git a/${oldPath} b/${newPath}`,
+              'similarity index 90%',
+              `rename from ${oldPath}`,
+              `rename to ${newPath}`,
+              `--- a/${oldPath}`,
+              `+++ b/${newPath}`,
+              '@@ -1 +1 @@',
+              '-name: ent',
+              '+name: feed-in',
+            ].join('\n'),
+      );
+      const selection = { targetCommitish: '.', baseCommitish: 'HEAD' };
+
+      const withRenames = await parser.parseDiff(selection);
+      const withoutRenames = await parser.parseDiff(selection, false, undefined, false);
+
+      expect(gitDiff).toHaveBeenLastCalledWith([
+        'HEAD',
+        '--no-renames',
+        '--no-ext-diff',
+        '--color=never',
+      ]);
+      expect(withRenames.files.map(({ path, status }) => ({ path, status }))).toEqual([
+        { path: newPath, status: 'renamed' },
+      ]);
+      expect(withoutRenames.files.map(({ path, status }) => ({ path, status }))).toEqual([
+        { path: newPath, status: 'added' },
+        { path: oldPath, status: 'deleted' },
+      ]);
+      expect(withoutRenames.files.some((file) => file.crossDirectoryRename)).toBe(false);
+    });
+
+    it('flags renames across directories but not within one', () => {
+      const rename = (from: string, to: string) =>
+        (parser as any).parseFileBlock(
+          [
+            `diff --git a/${from} b/${to}`,
+            'similarity index 95%',
+            `rename from ${from}`,
+            `rename to ${to}`,
+          ].join('\n'),
+        );
+
+      expect(
+        rename('config/ibl/topics/ent.yaml', 'config/bkw/topics/feed-in.yaml').crossDirectoryRename,
+      ).toBe(true);
+      expect(rename('top.yaml', 'config/top.yaml').crossDirectoryRename).toBe(true);
+      expect(rename('config/bkw/a.yaml', 'config/bkw/b.yaml')).not.toHaveProperty(
+        'crossDirectoryRename',
+      );
+    });
+
     it('accepts branch refs with revision suffixes', async () => {
       const gitDiff = (parser as any).git.diff;
       const gitRevparse = (parser as any).git.revparse;
