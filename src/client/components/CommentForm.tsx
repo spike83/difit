@@ -19,6 +19,16 @@ interface CommentFormProps {
 
 type CommentFormMode = 'edit' | 'preview';
 
+async function uploadImage(file: File): Promise<string> {
+  const response = await fetch('/api/comment-images', {
+    method: 'POST',
+    headers: { 'Content-Type': file.type },
+    body: file,
+  });
+  if (!response.ok) throw new Error(`Image upload failed: ${response.status}`);
+  return ((await response.json()) as { url: string }).url;
+}
+
 export function CommentForm({
   onSubmit,
   onCancel,
@@ -33,6 +43,8 @@ export function CommentForm({
 }: CommentFormProps) {
   const [body, setBody] = useState(initialValue);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [mode, setMode] = useState<CommentFormMode>('edit');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const hasSuggestion = hasSuggestionInBody(body);
@@ -48,7 +60,7 @@ export function CommentForm({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!body.trim()) return;
+    if (!body.trim() || isUploading) return;
 
     setIsSubmitting(true);
     try {
@@ -59,6 +71,28 @@ export function CommentForm({
       console.error('Failed to submit comment:', error);
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  // A pasted image is uploaded and lands in the body as a markdown image at the cursor.
+  const handlePaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const file = Array.from(e.clipboardData.files).find((f) => f.type.startsWith('image/'));
+    if (!file) return;
+    e.preventDefault();
+    const { selectionStart, selectionEnd } = e.currentTarget;
+    setIsUploading(true);
+    setUploadError(null);
+    try {
+      const markdown = `![image](${await uploadImage(file)})`;
+      setBody((prev) => prev.slice(0, selectionStart) + markdown + prev.slice(selectionEnd));
+    } catch (error) {
+      // A server started before this feature has no upload endpoint and needs a restart.
+      console.error('Failed to paste image:', error);
+      setUploadError(
+        'Image upload failed. A difit server started before image paste needs a restart.',
+      );
+    } finally {
+      setIsUploading(false);
     }
   };
 
@@ -136,12 +170,15 @@ export function CommentForm({
           value={body}
           onChange={(e) => setBody(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={placeholder}
+          onPaste={(e) => void handlePaste(e)}
+          placeholder={isUploading ? 'Uploading image...' : placeholder}
           rows={Math.max(3, body.split('\n').length)}
           autoFocus
           disabled={isSubmitting}
         />
       )}
+
+      {uploadError && <p className="mb-2 text-xs text-github-danger">{uploadError}</p>}
 
       <div className="flex gap-2 justify-end">
         <button
@@ -169,7 +206,7 @@ export function CommentForm({
             e.currentTarget.style.backgroundColor = 'var(--color-yellow-btn-bg)';
             e.currentTarget.style.borderColor = 'var(--color-yellow-btn-border)';
           }}
-          disabled={!body.trim() || isSubmitting}
+          disabled={!body.trim() || isSubmitting || isUploading}
         >
           {isSubmitting ? 'Submitting...' : submitLabel}
         </button>

@@ -121,7 +121,72 @@ vi.mock('./comment-store.js', () => ({
   },
 }));
 
+// Pasted images go to a temp dir instead of this repository's git dir.
+const imageDir = vi.hoisted(() => ({ path: '' }));
+vi.mock('./comment-images.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./comment-images.js')>();
+  return {
+    ...actual,
+    CommentImageStore: class extends actual.CommentImageStore {
+      constructor() {
+        super(imageDir.path);
+      }
+    },
+  };
+});
+
 describe('Server Integration Tests', () => {
+  describe('Comment images', () => {
+    let base: string;
+    let server: Awaited<ReturnType<typeof startServer>>['server'];
+
+    beforeEach(async () => {
+      // Under a dot directory like the real store in .git/difit/images.
+      imageDir.path = join(
+        await fs.mkdtemp(join(tmpdir(), 'difit-images-test-')),
+        '.git',
+        'images',
+      );
+      const result = await startServer({
+        preferredPort: await getAvailablePort(4970),
+        openBrowser: false,
+      });
+      server = result.server;
+      base = `http://localhost:${result.port}`;
+    });
+    afterEach(async () => {
+      await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
+      await fs.rm(join(imageDir.path, '..', '..'), { recursive: true, force: true });
+    });
+
+    it('stores a pasted image and serves it back', async () => {
+      const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+      const upload = await fetch(`${base}/api/comment-images`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'image/png' },
+        body: png,
+      });
+      expect(upload.status).toBe(200);
+      const { url } = (await upload.json()) as { url: string };
+      expect(url).toMatch(/^\/api\/comment-images\/[0-9a-f]{16}\.png$/);
+
+      const served = await fetch(`${base}${url}`);
+      expect(served.headers.get('content-type')).toBe('image/png');
+      expect(Buffer.from(await served.arrayBuffer())).toEqual(png);
+    });
+
+    it('rejects other content types and unknown names', async () => {
+      const upload = await fetch(`${base}/api/comment-images`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body: 'not an image',
+      });
+      expect(upload.status).toBe(400);
+      expect((await fetch(`${base}/api/comment-images/..%2Fcomments.png`)).status).toBe(404);
+      expect((await fetch(`${base}/api/comment-images/0123456789abcdef.png`)).status).toBe(404);
+    });
+  });
+
   describe('Comment history and state', () => {
     let base: string;
     let server: Awaited<ReturnType<typeof startServer>>['server'];

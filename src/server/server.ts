@@ -1,6 +1,7 @@
 import { spawn } from 'child_process';
 import { createHash } from 'crypto';
 import { type Server } from 'http';
+import { tmpdir } from 'os';
 import { join, dirname, isAbsolute, resolve, sep } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -38,6 +39,7 @@ import { createId } from '../utils/createId.js';
 import { isFileCommentLine } from '../utils/fileComments.js';
 import { getFileExtension } from '../utils/fileUtils.js';
 
+import { COMMENT_IMAGE_TYPES, CommentImageStore } from './comment-images.js';
 import { CommentStore } from './comment-store.js';
 import { FileWatcherService } from './file-watcher.js';
 import { GitDiffParser } from './git-diff.js';
@@ -153,6 +155,16 @@ async function openCommentStore(repositoryPath: string): Promise<CommentStore | 
     return new CommentStore(join(gitDir, 'difit', 'comments'));
   } catch {
     return null;
+  }
+}
+
+// Outside a repository (a piped diff) pasted images still need a home for the session.
+async function openCommentImageStore(repositoryPath: string): Promise<CommentImageStore> {
+  try {
+    const gitDir = (await simpleGit(repositoryPath).revparse(['--absolute-git-dir'])).trim();
+    return new CommentImageStore(join(gitDir, 'difit', 'images'));
+  } catch {
+    return new CommentImageStore(join(tmpdir(), 'difit-images'));
   }
 }
 
@@ -294,6 +306,7 @@ export async function startServer(
 
   const commentSessions = new Map<string, CommentSessionState>();
   const commentStore = options.stdinDiff ? null : await openCommentStore(repositoryPath);
+  const commentImageStore = await openCommentImageStore(repositoryPath);
   // Sessions are keyed by resolved hashes, files by the selection as requested.
   const requestedSelectionByCommentKey = new Map<string, DiffSelection>();
   requestedSelectionByCommentKey.set(
@@ -1016,6 +1029,32 @@ export async function startServer(
       success: true,
       threadId,
       version: session.version,
+    });
+  });
+
+  app.post(
+    '/api/comment-images',
+    express.raw({ type: Object.keys(COMMENT_IMAGE_TYPES), limit: '20mb' }),
+    (req, res) => {
+      const contentType = req.get('content-type')?.split(';')[0]?.trim() ?? '';
+      const name = Buffer.isBuffer(req.body) ? commentImageStore.save(req.body, contentType) : null;
+      if (!name) {
+        res.status(400).json({ error: 'Expected a PNG, JPEG, GIF or WebP image' });
+        return;
+      }
+      res.json({ url: `/api/comment-images/${name}` });
+    },
+  );
+
+  app.get('/api/comment-images/:name', (req, res) => {
+    const path = commentImageStore.pathFor(req.params.name);
+    if (!path) {
+      res.status(404).end();
+      return;
+    }
+    // The store lives under .git, which sendFile refuses unless dotfiles are allowed.
+    res.sendFile(path, { maxAge: '1y', immutable: true, dotfiles: 'allow' }, (error) => {
+      if (error && !res.headersSent) res.status(404).end();
     });
   });
 
