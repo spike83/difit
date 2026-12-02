@@ -384,7 +384,7 @@ export function CommentThreadCard({
       id={`comment-thread-${thread.id}`}
       data-resolved={isResolved ? 'true' : undefined}
       data-todo={thread.todo ? 'true' : undefined}
-      className={`rounded-md border border-l-4 bg-github-bg-tertiary p-3 shadow-sm transition-all ${
+      className={`@container rounded-md border border-l-4 bg-github-bg-tertiary p-3 shadow-sm transition-all ${
         isResolved
           ? 'border-github-border border-l-github-text-muted opacity-70'
           : thread.todo
@@ -393,7 +393,9 @@ export function CommentThreadCard({
       } ${onClick ? 'cursor-pointer hover:shadow-md' : ''}`}
       onClick={onClick}
     >
-      <div className={`flex items-center justify-between gap-3 ${isCollapsed ? '' : 'mb-3'}`}>
+      <div
+        className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 ${isCollapsed ? '' : 'mb-3'}`}
+      >
         <div className="flex min-w-0 flex-1 items-center gap-2 text-xs text-github-text-secondary">
           <button
             type="button"
@@ -448,7 +450,8 @@ export function CommentThreadCard({
         </div>
         {thread.resolved && (
           <span
-            className="min-w-0 shrink truncate text-xs text-github-text-muted"
+            // Narrow cards (inline in the diff) put the note on its own line
+            className="order-last min-w-0 basis-full truncate text-xs text-github-text-muted @xl:order-none @xl:max-w-[40%] @xl:shrink @xl:basis-auto"
             title={thread.resolved.note}
           >
             {thread.resolved.by === USER_AUTHOR ? 'Resolved' : `Resolved by ${thread.resolved.by}`}
